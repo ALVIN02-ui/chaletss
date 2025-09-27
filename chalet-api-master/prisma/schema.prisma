@@ -1,0 +1,395 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model UserAccount {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String
+  firstName          String?
+  lastName           String?
+  email              String             @unique
+  email_verified     DateTime?
+  isEmailVerified    Boolean            @default(false)
+  password           String
+  phoneNumber        String?
+  role               UserRole           @default(CUSTOMER)
+  permissions        String[]           @default([])
+  lastLogin          DateTime?
+  lastPasswordChange DateTime?
+  loginHistory       DateTime[]
+  country            String?
+  status             UserAccountStatus  @default(Inactive)
+  userAgent          String?
+  photoId            String             @db.Uuid
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+  auditLogs          AuditLog[]
+  ownedChalets       Chalet[]           @relation("ChaletOwner")
+  createdBookings    ChaletBooking[]    @relation("BookingCreator")
+  notifications      Notification[]
+  photo              Photo              @relation(fields: [photoId], references: [id])
+  verificationCodes  VerificationCode[]
+  wallet             Wallet?
+
+  @@index([email])
+}
+
+model Photo {
+  id         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  image      String        @default("https://via.placeholder.com/250")
+  name       String        @default("Default Photo")
+  isGravatar Boolean       @default(false)
+  createdAt  DateTime?     @default(now())
+  updatedAt  DateTime?     @updatedAt
+  deletedAt  DateTime?
+  users      UserAccount[]
+}
+
+model VerificationCode {
+  id            String           @id @default(cuid())
+  userAccountId String           @db.Uuid
+  code          String           @unique
+  type          VerificationType
+  createdAt     DateTime         @default(now())
+  expiresAt     DateTime
+  userAccount   UserAccount      @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
+
+  @@index([userAccountId])
+  @@index([code])
+}
+
+model AuditLog {
+  id     String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String      @db.Uuid
+  user   UserAccount @relation(fields: [userId], references: [id])
+}
+
+model Notification {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title         String
+  body          String
+  type          String
+  referenceId   String
+  referenceType String
+  userId        String      @db.Uuid
+  isRead        Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  user          UserAccount @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model CompanyManagement {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String
+  commission Decimal  @default(20.00) @db.Decimal(10, 2)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  wallet     Wallet?
+}
+
+model Wallet {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  balance             Decimal             @default(0) @db.Decimal(10, 2)
+  userAccountId       String?             @unique @db.Uuid
+  companyManagementId String?             @unique @db.Uuid
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  companyManagement   CompanyManagement?  @relation(fields: [companyManagementId], references: [id])
+  userAccount         UserAccount?        @relation(fields: [userAccountId], references: [id])
+  transactions        WalletTransaction[]
+}
+
+model WalletTransaction {
+  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  walletId  String          @db.Uuid
+  amount    Decimal         @db.Decimal(10, 2)
+  type      TransactionType
+  paymentId String?         @db.Uuid
+  createdAt DateTime        @default(now())
+  payment   Payment?        @relation(fields: [paymentId], references: [id])
+  wallet    Wallet          @relation(fields: [walletId], references: [id])
+}
+
+model SeasonalPrice {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chaletId  String   @db.Uuid
+  startDate DateTime
+  endDate   DateTime
+  price     Decimal  @db.Decimal(10, 2)
+  chalet    Chalet   @relation(fields: [chaletId], references: [id])
+}
+
+model Chalet {
+  id                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chaletUniqueId         String                   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                   String                   @unique
+  propertyType           PropertyType             @default(STANDALONE)
+  description            String?
+  basePrice              Decimal                  @db.Decimal(10, 2)
+  weekendPrice           Decimal?                 @db.Decimal(10, 2)
+  roomCount              Int                      @default(0)
+  isEnsuite              Boolean                  @default(false)
+  totalWashrooms         Int                      @default(0)
+  totalFloors            Int                      @default(1)
+  hasUpstairsLounge      Boolean                  @default(false)
+  hasDownstairsLounge    Boolean                  @default(false)
+  maxAdults              Int
+  maxChildren            Int
+  totalSleeps            Int
+  isUnderMaintenance     Boolean                  @default(false)
+  reasonForMaintenance   String?
+  locationName           String
+  address                String
+  coordinates            Json?
+  ownerId                String                   @db.Uuid
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  owner                  UserAccount              @relation("ChaletOwner", fields: [ownerId], references: [id])
+  bookings               ChaletBooking[]
+  ChaletUnavailableDates ChaletUnavailableDates[]
+  images                 Image[]
+  rooms                  Room[]
+  seasonalPrices         SeasonalPrice[]
+  amenities              ChaletAmenity[]          @relation("ChaletToChaletAmenity")
+}
+
+model Room {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomUniqueId    String   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chaletId        String   @db.Uuid
+  roomType        RoomType
+  floor           Int      @default(1)
+  notEnsuite      Boolean  @default(false)
+  hasBunkBed      Boolean  @default(false)
+  bunkBedCapacity Int?
+  capacity        Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  numberOfRooms   Int      @default(0)
+  chalet          Chalet   @relation(fields: [chaletId], references: [id], onDelete: Cascade)
+}
+
+model ChaletUnavailableDates {
+  id       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chaletId String   @db.Uuid
+  date     DateTime
+  chalet   Chalet   @relation(fields: [chaletId], references: [id], onDelete: Cascade)
+
+  @@unique([chaletId, date])
+}
+
+model Image {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  url       String
+  alt       String?
+  key       String?
+  label     String?
+  isMain    Boolean  @default(false)
+  chaletId  String   @db.Uuid
+  createdAt DateTime @default(now())
+  chalet    Chalet   @relation(fields: [chaletId], references: [id], onDelete: Cascade)
+}
+
+model ChaletAmenity {
+  id          Int             @id @default(autoincrement())
+  name        String          @unique
+  description String?
+  category    AmenityCategory @default(GENERAL)
+  icon        String?
+  createdAt   DateTime        @default(now())
+  chalets     Chalet[]        @relation("ChaletToChaletAmenity")
+
+  @@index([name])
+  @@index([category])
+}
+
+model ChaletBooking {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chaletId         String         @db.Uuid
+  checkIn          DateTime
+  checkOut         DateTime
+  numberOfAdults   Int
+  numberOfChildren Int
+  totalGuests      Int
+  totalCost        Decimal        @db.Decimal(10, 2)
+  customerId       String         @db.Uuid
+  createdById      String?        @db.Uuid
+  status           BookingStatus  @default(PENDING)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  bookingReference String?        @unique
+  bookingAddOn     BookingAddon[]
+  bookingDates     BookingDate[]
+  chalet           Chalet         @relation(fields: [chaletId], references: [id], onDelete: Cascade)
+  createdBy        UserAccount?   @relation("BookingCreator", fields: [createdById], references: [id])
+  customer         Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  payments         Payment[]
+
+  @@index([chaletId])
+  @@index([checkIn, checkOut])
+}
+
+model BookingDate {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  date      DateTime?
+  bookingId String        @db.Uuid
+  booking   ChaletBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, date])
+  @@index([date])
+}
+
+model Payment {
+  id                      String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uniqueId                String              @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId               String              @db.Uuid
+  amount                  Decimal             @db.Decimal(10, 2)
+  status                  PaymentStatus       @default(UNPAID)
+  method                  PaymentMethod       @default(CASH)
+  transactionId           String?
+  receiptNumber           String?
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+  dpoApprovalCode         String?
+  dpoCustomerCredit       String?
+  dpoFraudAlert           String?
+  dpoSettlementDate       String?
+  dpoTransToken           String?
+  dpoCurrency             String?
+  dpoCustomerCreditType   String?
+  dpoFraudAlertCode       String?
+  dpoFraudExplanation     String?
+  dpoResultCode           String?
+  dpoResultExplanation    String?
+  dpoTransactionAmount    Decimal?            @db.Decimal(12, 2)
+  dpoTransactionNetAmount Decimal?            @db.Decimal(12, 2)
+  customerId              String?             @db.Uuid
+  booking                 ChaletBooking       @relation(fields: [bookingId], references: [id])
+  customer                Customer?           @relation(fields: [customerId], references: [id])
+  walletTransactions      WalletTransaction[]
+}
+
+model Customer {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uniqueId       String          @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  firstName      String?
+  lastName       String?
+  fullName       String?
+  addresss       String?
+  email          String?
+  phone          String?
+  nationality    String?
+  passportNumber String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  bookings       ChaletBooking[]
+  payments       Payment[]
+}
+
+model AddOn {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uniqueId      String         @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  description   String?
+  price         Decimal        @db.Decimal(10, 2)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  bookingAddons BookingAddon[]
+}
+
+model BookingAddon {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uniqueId  String        @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String        @db.Uuid
+  addOnId   String        @db.Uuid
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  addOn     AddOn         @relation(fields: [addOnId], references: [id])
+  booking   ChaletBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, addOnId])
+}
+
+model ChaletRules {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uniqueId    String   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title       String
+  description String?
+  icon        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CHALET_OWNER
+  CUSTOMER
+}
+
+enum UserAccountStatus {
+  Active
+  Inactive
+  Pending
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  FULLY_PAID
+  PARTIALLY_PAID
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CREDIT_CARD
+  BANK_TRANSFER
+  MOBILE_MONEY
+}
+
+enum AmenityCategory {
+  KITCHEN
+  ENTERTAINMENT
+  OUTDOOR
+  BEDROOM
+  GENERAL
+}
+
+enum VerificationType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  TWO_FACTOR
+}
+
+enum RoomType {
+  Double
+  Twin
+}
+
+enum PropertyType {
+  STANDALONE
+  DUPLEX_UPPER
+  DUPLEX_LOWER
+}
